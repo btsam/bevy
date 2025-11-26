@@ -1,0 +1,249 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Phone Runner - 横向滚屏手机游戏</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            width: 100vw;
+            height: 100vh;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+            overflow: hidden;
+        }
+
+        #game-container {
+            position: relative;
+            width: 100%;
+            height: 100%;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+        }
+
+        canvas {
+            max-width: 100%;
+            max-height: 100%;
+            background-color: #000;
+            box-shadow: 0 20px 60px rgba(0, 0, 0, 0.3);
+        }
+
+        #loading {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            text-align: center;
+            color: white;
+            font-size: 24px;
+            z-index: 1000;
+        }
+
+        #loading.hidden {
+            display: none;
+        }
+
+        .spinner {
+            border: 4px solid rgba(255, 255, 255, 0.3);
+            border-radius: 50%;
+            border-top: 4px solid white;
+            width: 50px;
+            height: 50px;
+            animation: spin 1s linear infinite;
+            margin: 20px auto;
+        }
+
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+
+        #controls {
+            position: absolute;
+            bottom: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: rgba(0, 0, 0, 0.7);
+            padding: 15px 30px;
+            border-radius: 10px;
+            color: white;
+            font-size: 14px;
+            backdrop-filter: blur(10px);
+        }
+
+        #controls h3 {
+            margin-bottom: 10px;
+            text-align: center;
+        }
+
+        #controls ul {
+            list-style: none;
+        }
+
+        #controls li {
+            margin: 5px 0;
+        }
+
+        #controls kbd {
+            background: rgba(255, 255, 255, 0.2);
+            padding: 2px 8px;
+            border-radius: 3px;
+            font-family: monospace;
+        }
+
+        #fps-counter {
+            position: absolute;
+            top: 10px;
+            right: 10px;
+            background: rgba(0, 0, 0, 0.7);
+            color: #0f0;
+            padding: 10px 15px;
+            border-radius: 5px;
+            font-family: monospace;
+            font-size: 14px;
+        }
+    </style>
+</head>
+<body>
+    <div id="game-container">
+        <div id="loading">
+            <div class="spinner"></div>
+            <div>加载中...</div>
+        </div>
+
+        <div id="fps-counter">FPS: --</div>
+
+        <div id="controls">
+            <h3>🎮 操作说明</h3>
+            <ul>
+                <li><kbd>↑</kbd> <kbd>↓</kbd> <kbd>←</kbd> <kbd>→</kbd> 移动手机</li>
+                <li><kbd>空格</kbd> 切换手机型号 (300种)</li>
+                <li><kbd>1</kbd>-<kbd>5</kbd> 切换滤镜效果</li>
+                <li><kbd>C</kbd> 切换相机视角</li>
+            </ul>
+        </div>
+    </div>
+
+    <script type="module">
+        // ========================================================================
+        // WASM 初始化和加载 - 最小化 JavaScript 胶水代码
+        // ========================================================================
+
+        async function init() {
+            const loading = document.getElementById('loading');
+
+            try {
+                // 动态导入 WASM 模块
+                const { default: init } = await import('./phone_runner.js');
+
+                // 初始化 WASM
+                await init();
+
+                // 隐藏加载界面
+                loading.classList.add('hidden');
+
+                // 启动 FPS 计数器
+                startFPSCounter();
+
+                console.log('🎮 Phone Runner 已启动!');
+
+            } catch (error) {
+                loading.innerHTML = `
+                    <div style="color: #ff6b6b;">
+                        ❌ 加载失败<br>
+                        <small>${error.message}</small>
+                    </div>
+                `;
+                console.error('WASM 加载失败:', error);
+            }
+        }
+
+        // FPS 计数器
+        function startFPSCounter() {
+            let lastTime = performance.now();
+            let frames = 0;
+            const fpsElement = document.getElementById('fps-counter');
+
+            function updateFPS() {
+                frames++;
+                const now = performance.now();
+
+                if (now >= lastTime + 1000) {
+                    const fps = Math.round((frames * 1000) / (now - lastTime));
+                    fpsElement.textContent = `FPS: ${fps}`;
+                    fpsElement.style.color = fps >= 60 ? '#0f0' : fps >= 30 ? '#ff0' : '#f00';
+                    frames = 0;
+                    lastTime = now;
+                }
+
+                requestAnimationFrame(updateFPS);
+            }
+
+            updateFPS();
+        }
+
+        // Web Audio API 集成 - 动态音乐支持
+        class DynamicAudioEngine {
+            constructor() {
+                this.context = new (window.AudioContext || window.webkitAudioContext)();
+                this.oscillators = [];
+                this.currentIntensity = 0.5;
+            }
+
+            // 根据游戏状态调整音乐
+            updateIntensity(intensity) {
+                this.currentIntensity = intensity;
+                // 可以动态调整音频参数
+            }
+
+            // 碰撞音效
+            playCollisionSound() {
+                const osc = this.context.createOscillator();
+                const gain = this.context.createGain();
+
+                osc.type = 'triangle';
+                osc.frequency.setValueAtTime(200, this.context.currentTime);
+                osc.frequency.exponentialRampToValueAtTime(50, this.context.currentTime + 0.3);
+
+                gain.gain.setValueAtTime(0.3, this.context.currentTime);
+                gain.gain.exponentialRampToValueAtTime(0.01, this.context.currentTime + 0.3);
+
+                osc.connect(gain);
+                gain.connect(this.context.destination);
+
+                osc.start();
+                osc.stop(this.context.currentTime + 0.3);
+            }
+        }
+
+        // 暴露音频引擎到全局（Rust 可以通过 web-sys 调用）
+        window.audioEngine = new DynamicAudioEngine();
+
+        // 启动应用
+        init();
+
+        // 键盘事件优化 - 防止默认滚动行为
+        window.addEventListener('keydown', (e) => {
+            if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) {
+                e.preventDefault();
+            }
+        });
+
+        // 窗口大小调整
+        window.addEventListener('resize', () => {
+            // Bevy 会自动处理 canvas 调整
+        });
+    </script>
+</body>
+</html>
